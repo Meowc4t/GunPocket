@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>GunPocket.Server</AssemblyName>
+        <RootNamespace>Com.Meowcat.GunPocket.Server</RootNamespace>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <LangVersion>latest</LangVersion>
+        <Version>1.0.0</Version>
+        <SptDir>C:\Games\SPT-4.1</SptDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="SPTarkov.Common" Version="4.1.2" />
+        <PackageReference Include="SPTarkov.DI" Version="4.1.2" />
+        <PackageReference Include="SPTarkov.Server.Core" Version="4.1.2" />
+    </ItemGroup>
+
+    <Target Name="DeployServerMod" AfterTargets="Build">
+        <PropertyGroup>
+        <ServerModOut>$(SptDir)\SPT_Runtime\user\mods\Meowcat-GunPocket</ServerModOut>
+        </PropertyGroup>
+        <MakeDir Directories="$(ServerModOut)" />
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ServerModOut)" OverwriteReadOnlyFiles="true" />
+        <Message Text="--- Deployed $(TargetFileName) to $(ServerModOut) ---" Importance="high" />
+    </Target>
+</Project>

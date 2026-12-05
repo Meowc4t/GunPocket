@@ -1,0 +1,82 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net472</TargetFramework>
+        <AssemblyName>GunPocket</AssemblyName>
+        <RootNamespace>Meowcat.GunPocket</RootNamespace>
+        <Nullable>disable</Nullable>
+        <Authors>Meowcat</Authors>
+        <AssemblyVersion>1.0.0</AssemblyVersion>
+        <FileVersion>$(AssemblyVersion)</FileVersion>
+        <Version>$(AssemblyVersion)</Version>
+        <LangVersion>latest</LangVersion>
+        <DebugType>portable</DebugType>
+        <SptDir>C:\Games\SPT-4.1</SptDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Reference Include="0Harmony">
+            <HintPath>$(SptDir)\BepInEx\core\0Harmony.dll</HintPath>
+        </Reference>
+        <Reference Include="BepInEx">
+            <HintPath>$(SptDir)\BepInEx\core\BepInEx.dll</HintPath>
+        </Reference>
+        <Reference Include="Assembly-CSharp">
+            <HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll</HintPath>
+        </Reference>
+        <Reference Include="Comfort">
+            <HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\Comfort.dll</HintPath>
+        </Reference>
+        <Reference Include="Comfort.Unity">
+            <HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\Comfort.Unity.dll</HintPath>
+        </Reference>
+        <Reference Include="spt-common">
+            <HintPath>$(SptDir)\BepInEx\plugins\spt\spt-common.dll</HintPath>
+        </Reference>
+        <Reference Include="spt-reflection">
+            <HintPath>$(SptDir)\BepInEx\plugins\spt\spt-reflection.dll</HintPath>
+        </Reference>
+        <Reference Include="Unity.TextMeshPro">
+            <HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\Unity.TextMeshPro.dll</HintPath>
+        </Reference>
+        <Reference Include="UnityEngine">
+            <HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\UnityEngine.dll</HintPath>
+        </Reference>
+        <Reference Include="UnityEngine.CoreModule">
+            <HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+        </Reference>
+        <Reference Include="UnityEngine.InputLegacyModule">
+            <HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath>
+        </Reference>
+        <Reference Include="UnityEngine.UI">
+            <HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\UnityEngine.UI.dll</HintPath>
+        </Reference>
+        <Reference Include="UnityEngine.UIModule">
+            <HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\UnityEngine.UIModule.dll</HintPath>
+        </Reference>
+        <Reference Include="Sirenix.Serialization">
+            <HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\Sirenix.Serialization.dll</HintPath>
+        </Reference>
+    </ItemGroup>
+
+    <Target Name="DeployDebug" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
+        <MakeDir Directories="$(SptDir)\BepInEx\scripts" />
+        <Copy SourceFiles="$(TargetPath);$(TargetDir)$(AssemblyName).pdb" DestinationFolder="$(SptDir)\BepInEx\scripts" OverwriteReadOnlyFiles="true" />
+        <Message Text="--- Deployed $(TargetFileName) + PDB to BepInEx\scripts (Debug) ---" Importance="high" />
+    </Target>
+
+    <Target Name="PackageModForDistribution" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+        <PropertyGroup>
+            <ZipFileName>$(AssemblyName)-v$(Version).zip</ZipFileName>
+            <TempPackageDir>$(ProjectDir)..\obj\Package</TempPackageDir>
+        </PropertyGroup>
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SptDir)\BepInEx\plugins" OverwriteReadOnlyFiles="true" />
+        <RemoveDir Directories="$(TempPackageDir)" />
+        <MakeDir Directories="$(TempPackageDir)\BepInEx\plugins" />
+        <MakeDir Directories="$(TempPackageDir)\SPT_Runtime\user\mods\Meowcat-GunPocket" />
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(TempPackageDir)\BepInEx\plugins" />
+        <Copy SourceFiles="$(SptDir)\SPT_Runtime\user\mods\Meowcat-GunPocket\GunPocket.Server.dll" DestinationFolder="$(TempPackageDir)\SPT_Runtime\user\mods\Meowcat-GunPocket" />
+        <ZipDirectory SourceDirectory="$(TempPackageDir)" DestinationFile="$(ProjectDir)..\$(ZipFileName)" Overwrite="true" />
+        <RemoveDir Directories="$(TempPackageDir)" />
+        <Message Text="--- Packaged $(ZipFileName) ---" Importance="high" />
+    </Target>
+</Project>
