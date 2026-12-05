@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -11,6 +12,7 @@ using SPT.Reflection.Patching;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using Object = UnityEngine.Object;
 
 namespace Meowcat.GunPocket.Patches
 {
@@ -50,11 +52,43 @@ namespace Meowcat.GunPocket.Patches
             if (gunPocketSlot == null) return;
 
             CleanupExisting(__instance);
-            HideDuplicateSpecialSlot(__instance._slotViewsContainer);
 
-            SlotView slotView = __instance.InstantiateSlotView(EquipmentSlot.Pockets);
+            // Find the native SecondPrimaryWeapon (ON BACK) SlotView on EquipmentTab so we clone Tarkov's exact weapon slot prefab
+            SlotView secondarySlotView = Object.FindObjectsOfType<SlotView>(true)
+                .FirstOrDefault(v => v != null && v.Slot != null &&
+                                     v.Slot.ID == nameof(EquipmentSlot.SecondPrimaryWeapon));
+
+            SlotView slotView;
+            if (secondarySlotView != null)
+            {
+                GameObject clone = Object.Instantiate(secondarySlotView.gameObject, __instance._slotViewsContainer, false);
+                slotView = clone.GetComponent<SlotView>();
+                // Destroy any cloned child ItemView from ON BACK before calling Show()
+                foreach (ItemView childItemView in clone.GetComponentsInChildren<ItemView>(true))
+                {
+                    Object.DestroyImmediate(childItemView.gameObject);
+                }
+            }
+            else
+            {
+                slotView = __instance.InstantiateSlotView(EquipmentSlot.SecondPrimaryWeapon);
+                slotView.transform.SetParent(__instance._slotViewsContainer, false);
+            }
+
             slotView.name = "GunPocket Slot";
-            slotView.transform.SetParent(__instance._slotViewsContainer, false);
+
+            if (slotView is SearchableSlotView searchableView)
+            {
+                if (searchableView._specSlotsPanel != null)
+                {
+                    searchableView._specSlotsPanel.gameObject.SetActive(false);
+                    searchableView._specSlotsPanel = null;
+                }
+                if (searchableView._searchableItemView != null)
+                {
+                    searchableView._searchableItemView.gameObject.SetActive(false);
+                }
+            }
 
             // Position right ABOVE "Pockets Slot" (and below TacticalVest if equipped)
             Transform pocketsTransform = __instance._slotViewsContainer.Find("Pockets Slot");
@@ -63,7 +97,24 @@ namespace Meowcat.GunPocket.Patches
                 slotView.transform.SetSiblingIndex(pocketsTransform.GetSiblingIndex());
             }
 
-            slotView.Show(gunPocketSlot, parentContext, inventoryController, ItemUiContext.Instance, skills, insurance, !inRaid);
+            // Pass canClickOnHeader: false to disable the '>' quick-equip popup
+            slotView.Show(gunPocketSlot, parentContext, inventoryController, ItemUiContext.Instance, skills, insurance, false);
+
+            // Disable header click & hide only the '>' dropdown arrow while keeping the gray header bar
+            SlotViewHeader slotHeader = slotView.GetComponentInChildren<SlotViewHeader>(true);
+            if (slotHeader != null)
+            {
+                slotHeader.enabled = false;
+                foreach (Image img in slotHeader.GetComponentsInChildren<Image>(true))
+                {
+                    if (img.gameObject != slotHeader.gameObject &&
+                        (img.name.IndexOf("arrow", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         img.rectTransform.rect.width < 32f))
+                    {
+                        img.gameObject.SetActive(false);
+                    }
+                }
+            }
 
             TMP_Text headerText = slotView.GetComponentInChildren<TMP_Text>(true);
             if (headerText != null)
@@ -71,61 +122,43 @@ namespace Meowcat.GunPocket.Patches
                 headerText.text = "GUN POCKET";
             }
 
-            // Hide the square tactical-rig silhouette sprite so it doesn't stretch horizontally
-            if (slotView.SlotBackImage != null)
+            if (secondarySlotView != null && secondarySlotView.SlotBackImage != null &&
+                secondarySlotView.SlotBackImage.sprite != null && slotView.SlotBackImage != null)
             {
-                slotView.SlotBackImage.enabled = false;
+                slotView.SetSlotBackImage(secondarySlotView.SlotBackImage.sprite);
+                slotView.SlotBackImage.preserveAspect = true;
             }
 
-            const float targetWidth = 320f;
+            float targetWidth = Plugin.ConfigSlotWidth.Value;
             const float targetHeight = 126f;
+            float totalHeight = targetHeight + Plugin.ConfigSlotBottomPadding.Value;
 
             if (slotView.transform is RectTransform slotRect)
             {
+                slotRect.anchorMin = new Vector2(0f, slotRect.anchorMin.y);
+                slotRect.anchorMax = new Vector2(0f, slotRect.anchorMax.y);
+                slotRect.pivot = new Vector2(0f, slotRect.pivot.y);
                 slotRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, targetWidth);
             }
 
-            if (slotView._slotPlace != null)
+            if (__instance._slotViewsContainer != null)
             {
-                slotView._slotPlace.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, targetWidth);
-                slotView._slotPlace.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, targetHeight);
-                LayoutElement placeLayout = slotView._slotPlace.GetComponent<LayoutElement>() ?? slotView._slotPlace.gameObject.AddComponent<LayoutElement>();
-                placeLayout.minWidth = targetWidth;
-                placeLayout.preferredWidth = targetWidth;
-                placeLayout.minHeight = targetHeight;
-                placeLayout.preferredHeight = targetHeight;
+                VerticalLayoutGroup vlg = __instance._slotViewsContainer.GetComponent<VerticalLayoutGroup>();
+                if (vlg != null)
+                {
+                    vlg.childForceExpandWidth = false;
+                }
             }
 
             LayoutElement layout = slotView.GetComponent<LayoutElement>() ?? slotView.gameObject.AddComponent<LayoutElement>();
             layout.minWidth = targetWidth;
             layout.preferredWidth = targetWidth;
-            layout.minHeight = targetHeight + 24f;
-            layout.preferredHeight = targetHeight + 24f;
+            layout.flexibleWidth = 0f;
+            layout.minHeight = totalHeight;
+            layout.preferredHeight = totalHeight;
+            layout.flexibleHeight = 0f;
 
             ActiveGunPocketViews[__instance] = slotView;
-        }
-
-        private static void HideDuplicateSpecialSlot(Transform container)
-        {
-            if (container == null) return;
-            Transform specialPanel = container.Find("Pockets Slot/Special Slots Panel Template")
-                ?? container.Find("Pockets Slot/PocketsRightVerticalColumn/Special Slots Panel Template");
-            if (specialPanel == null) return;
-
-            for (int i = 0; i < specialPanel.childCount; i++)
-            {
-                Transform child = specialPanel.GetChild(i);
-                SlotView view = child.GetComponent<SlotView>();
-                if (view != null && view.Slot != null && view.Slot.ID == Plugin.GunPocketSlotId)
-                {
-                    child.gameObject.SetActive(false);
-                }
-            }
-
-            if (specialPanel is RectTransform rect)
-            {
-                LayoutRebuilder.ForceRebuildLayoutImmediate(rect);
-            }
         }
 
         internal static void CleanupExisting(ContainersPanel panel)
@@ -163,6 +196,37 @@ namespace Meowcat.GunPocket.Patches
         static void Prefix(ContainersPanel __instance)
         {
             GunPocketShowPatch.CleanupExisting(__instance);
+        }
+    }
+
+    internal class GunPocketFilterSpecialSlotsPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(SearchableSlotView), nameof(SearchableSlotView.CreateSlots));
+        }
+
+        [PatchPrefix]
+        static void Prefix(Item item, out Slot[] __state)
+        {
+            __state = null;
+            if (item is CompoundItem compoundItem && compoundItem.Slots != null &&
+                compoundItem.Slots.Any(s => s != null && s.ID == Plugin.GunPocketSlotId))
+            {
+                __state = compoundItem.Slots;
+                compoundItem.Slots = compoundItem.Slots
+                    .Where(s => s == null || s.ID != Plugin.GunPocketSlotId)
+                    .ToArray();
+            }
+        }
+
+        [PatchPostfix]
+        static void Postfix(Item item, Slot[] __state)
+        {
+            if (__state != null && item is CompoundItem compoundItem)
+            {
+                compoundItem.Slots = __state;
+            }
         }
     }
 }

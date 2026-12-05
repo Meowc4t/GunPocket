@@ -84,11 +84,6 @@ namespace Meowcat.GunPocket.Components
                         Plugin.LogSource.LogInfo("GunPocket swap aborted: failed to holster held weapon.");
                         return;
                     }
-
-                    while (player.HandsController != null && player.HandsController.IsInInteractionStrictCheck())
-                    {
-                        await Task.Yield();
-                    }
                 }
 
                 // Case 1: Gun Pocket has a weapon, target slot is empty -> Move into target slot & equip
@@ -165,6 +160,12 @@ namespace Meowcat.GunPocket.Components
                 {
                     Plugin.LogSource.LogWarning(swapOp.Error?.ToString() ?? "Failed to swap Gun Pocket weapon.");
                     return;
+                }
+
+                float canExecDeadline = Time.unscaledTime + (EquipTimeoutMs / 1000f);
+                while (!swapOp.Value.CanExecute(invController) && Time.unscaledTime < canExecDeadline)
+                {
+                    await Task.Yield();
                 }
 
                 var swapResult = await invController.TryRunNetworkTransaction(swapOp);
