@@ -68,15 +68,29 @@
         <PropertyGroup>
             <ZipFileName>$(AssemblyName)-v$(Version).zip</ZipFileName>
             <TempPackageDir>$(ProjectDir)..\obj\Package</TempPackageDir>
+            <ServerProject>$(ProjectDir)..\server\GunPocket.Server.csproj</ServerProject>
+            <ServerOutDir>$(ProjectDir)..\server\bin\Release\net10.0</ServerOutDir>
+            <PluginSubDir>Meowcat-GunPocket</PluginSubDir>
         </PropertyGroup>
-        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SptDir)\BepInEx\plugins" OverwriteReadOnlyFiles="true" />
+
+        <!-- Ensure GunPocket.Server is also built in Release configuration -->
+        <MSBuild Projects="$(ServerProject)" Properties="Configuration=Release" />
+
+        <!-- Deploy client Release DLL to BepInEx\plugins\Meowcat-GunPocket -->
+        <MakeDir Directories="$(SptDir)\BepInEx\plugins\$(PluginSubDir)" />
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SptDir)\BepInEx\plugins\$(PluginSubDir)" OverwriteReadOnlyFiles="true" />
+
+        <!-- Stage release zip contents -->
         <RemoveDir Directories="$(TempPackageDir)" />
-        <MakeDir Directories="$(TempPackageDir)\BepInEx\plugins" />
-        <MakeDir Directories="$(TempPackageDir)\SPT_Runtime\user\mods\Meowcat-GunPocket" />
-        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(TempPackageDir)\BepInEx\plugins" />
-        <Copy SourceFiles="$(SptDir)\SPT_Runtime\user\mods\Meowcat-GunPocket\GunPocket.Server.dll" DestinationFolder="$(TempPackageDir)\SPT_Runtime\user\mods\Meowcat-GunPocket" />
+        <MakeDir Directories="$(TempPackageDir)\BepInEx\plugins\$(PluginSubDir)" />
+        <MakeDir Directories="$(TempPackageDir)\SPT_Runtime\user\mods\$(PluginSubDir)\config" />
+
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(TempPackageDir)\BepInEx\plugins\$(PluginSubDir)" />
+        <Copy SourceFiles="$(ServerOutDir)\GunPocket.Server.dll" DestinationFolder="$(TempPackageDir)\SPT_Runtime\user\mods\$(PluginSubDir)" />
+        <Copy SourceFiles="$(ProjectDir)..\server\config\config.json" DestinationFolder="$(TempPackageDir)\SPT_Runtime\user\mods\$(PluginSubDir)\config" />
+
         <ZipDirectory SourceDirectory="$(TempPackageDir)" DestinationFile="$(ProjectDir)..\$(ZipFileName)" Overwrite="true" />
         <RemoveDir Directories="$(TempPackageDir)" />
-        <Message Text="--- Packaged $(ZipFileName) ---" Importance="high" />
+        <Message Text="--- Deployed &amp; Packaged $(ZipFileName) ---" Importance="high" />
     </Target>
 </Project>

@@ -69,3 +69,4 @@ obj/Package/
 *.patch
 .agents/
 *.ps1
+*html
