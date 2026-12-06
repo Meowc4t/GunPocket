@@ -24,12 +24,14 @@ namespace Meowcat.GunPocket
         internal static ManualLogSource LogSource;
         internal static ConfigEntry<KeyboardShortcut> ConfigSwapHotkey;
         internal static ConfigEntry<TargetWeaponSlot> ConfigTargetSlot;
+        internal static ConfigEntry<bool> ConfigShowNotifications;
         internal static ConfigEntry<float> ConfigSlotWidth;
 
         private GunPocketShowPatch _showPatch;
         private GunPocketClosePatch _closePatch;
         private GunPocketFilterSpecialSlotsPatch _filterSpecialSlotsPatch;
         private GunPocketFilterExtraGridsPatch _filterExtraGridsPatch;
+        private GunPocketWeaponDetailsPatch _weaponDetailsPatch;
         private GunPocketSwapper _swapper;
 
         private void Awake()
@@ -50,6 +52,13 @@ namespace Meowcat.GunPocket
                 "Which equipment weapon slot to swap with the Gun Pocket."
             );
 
+            ConfigShowNotifications = Config.Bind(
+                "Controls",
+                "Show Swap Notifications",
+                true,
+                "Display an in-game toast notification when Gun Pocket is empty or a weapon is incompatible with the target slot."
+            );
+
             ConfigSlotWidth = Config.Bind(
                 "UI Layout",
                 "Gun Pocket Width",
@@ -64,11 +73,12 @@ namespace Meowcat.GunPocket
             _showPatch = new GunPocketShowPatch();
             _closePatch = new GunPocketClosePatch();
             _filterSpecialSlotsPatch = new GunPocketFilterSpecialSlotsPatch();
-
+            _weaponDetailsPatch = new GunPocketWeaponDetailsPatch();
             _filterExtraGridsPatch.Enable();
             _showPatch.Enable();
             _closePatch.Enable();
             _filterSpecialSlotsPatch.Enable();
+            _weaponDetailsPatch.Enable();
 
             _swapper = gameObject.AddComponent<GunPocketSwapper>();
 
@@ -87,6 +97,7 @@ namespace Meowcat.GunPocket
             _showPatch?.Disable();
             _closePatch?.Disable();
             _filterSpecialSlotsPatch?.Disable();
+            _weaponDetailsPatch?.Disable();
 
             if (_swapper != null)
             {

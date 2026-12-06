@@ -5,6 +5,7 @@ using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
+using EFT.Communications;
 using UnityEngine;
 
 namespace Meowcat.GunPocket.Components
@@ -71,7 +72,29 @@ namespace Meowcat.GunPocket.Components
 
                 if (pocketItem == null)
                 {
-                    Plugin.LogSource.LogInfo("GunPocket swap skipped: gun pocket empty.");
+                    const string msg = "Gun Pocket is empty.";
+                    if (Plugin.ConfigShowNotifications.Value)
+                    {
+                        NotificationManager.DisplayMessageNotification(msg, ENotificationDurationType.Default);
+                    }
+                    else
+                    {
+                        Plugin.LogSource.LogDebug("GunPocket swap skipped: gun pocket empty.");
+                    }
+                    return;
+                }
+
+                if (!targetSlot.CanAccept(pocketItem))
+                {
+                    string msg = $"{pocketItem.ShortName.Localized()} cannot be equipped in {Plugin.ConfigTargetSlot.Value}.";
+                    if (Plugin.ConfigShowNotifications.Value)
+                    {
+                        NotificationManager.DisplayWarningNotification(msg, ENotificationDurationType.Default);
+                    }
+                    else
+                    {
+                        Plugin.LogSource.LogDebug($"GunPocket swap skipped: {msg}");
+                    }
                     return;
                 }
 
@@ -89,12 +112,6 @@ namespace Meowcat.GunPocket.Components
                 // Case 1: Gun Pocket has a weapon, target slot is empty -> Move into target slot & equip
                 if (pocketItem != null && targetItem == null)
                 {
-                    if (!targetSlot.CanAccept(pocketItem))
-                    {
-                        Plugin.LogSource.LogWarning($"{pocketItem.ShortName.Localized()} cannot fit in {targetSlotEnum}.");
-                        return;
-                    }
-
                     var moveOp = ItemManipulator.Move(pocketItem, targetSlot.CreateItemAddress(), invController, simulate: true);
                     if (moveOp.Failed)
                     {
@@ -117,9 +134,17 @@ namespace Meowcat.GunPocket.Components
                 }
 
                 // Case 3: Both slots occupied -> Atomic Swap + draw incoming weapon
-                if (!targetSlot.CanAccept(pocketItem) || !gunPocketSlot.CanAccept(targetItem))
+                if (!gunPocketSlot.CanAccept(targetItem))
                 {
-                    Plugin.LogSource.LogWarning("Weapons are incompatible with target slots.");
+                    string msg = $"{targetItem.ShortName.Localized()} cannot be stored in Gun Pocket.";
+                    if (Plugin.ConfigShowNotifications.Value)
+                    {
+                        NotificationManager.DisplayWarningNotification(msg, ENotificationDurationType.Default);
+                    }
+                    else
+                    {
+                        Plugin.LogSource.LogDebug($"GunPocket swap skipped: {msg}");
+                    }
                     return;
                 }
 

@@ -206,7 +206,7 @@ namespace Meowcat.GunPocket.Patches
             TMP_Text headerText = slotView.GetComponentInChildren<TMP_Text>(true);
             if (headerText != null)
             {
-                headerText.text = FormatHeaderLabel();
+                headerText.text = FormatHeaderLabel(state.ExtraGridView != null);
             }
 
             if (slotView.FullBorder != null)
@@ -267,14 +267,14 @@ namespace Meowcat.GunPocket.Patches
             }
         }
 
-        internal static string FormatHeaderLabel()
+        internal static string FormatHeaderLabel(bool hasExtraGrid = false)
         {
-            return $"GUN POCKET > {Plugin.ConfigTargetSlot.Value.ToString().ToUpperInvariant()}";
+            string prefix = hasExtraGrid ? "GUN POCKETS" : "GUN POCKET";
+            return $"{prefix} > {Plugin.ConfigTargetSlot.Value.ToString().ToUpperInvariant()}";
         }
 
         internal static void UpdateAllHeaders()
         {
-            string label = FormatHeaderLabel();
             foreach (KeyValuePair<ContainersPanel, ActivePanelState> kvp in ActiveGunPocketViews.ToList())
             {
                 if (kvp.Key == null || kvp.Value.View == null)
@@ -285,7 +285,7 @@ namespace Meowcat.GunPocket.Patches
                 TMP_Text headerText = kvp.Value.View.GetComponentInChildren<TMP_Text>(true);
                 if (headerText != null)
                 {
-                    headerText.text = label;
+                    headerText.text = FormatHeaderLabel(kvp.Value.ExtraGridView != null);
                 }
             }
         }
@@ -352,7 +352,7 @@ namespace Meowcat.GunPocket.Patches
                 TMP_Text headerText = slotView.GetComponentInChildren<TMP_Text>(true);
                 if (headerText != null)
                 {
-                    headerText.text = FormatHeaderLabel();
+                    headerText.text = FormatHeaderLabel(state.ExtraGridView != null);
                 }
 
                 if (_cachedWeaponSilhouette != null && slotView.SlotBackImage != null)
@@ -453,6 +453,37 @@ namespace Meowcat.GunPocket.Patches
                 return false;
             }
             return true;
+        }
+    }
+
+    internal class GunPocketWeaponDetailsPatch : ModulePatch
+    {
+        private static readonly AccessTools.FieldRef<SlotItemView, bool> IsSpecSlotLayoutRef =
+            AccessTools.FieldRefAccess<SlotItemView, bool>("_isSpecSlotLayout");
+        private static readonly AccessTools.FieldRef<SlotItemView, bool> ShowResourceRef =
+            AccessTools.FieldRefAccess<SlotItemView, bool>("_showResource");
+        private static readonly AccessTools.FieldRef<SlotItemView, bool> ShowWeaponSkillsRef =
+            AccessTools.FieldRefAccess<SlotItemView, bool>("_showWeaponSkills");
+
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(SlotItemView), nameof(SlotItemView.UpdateSlotType));
+        }
+
+        [PatchPostfix]
+        static void Postfix(SlotItemView __instance)
+        {
+            if (__instance?.Item?.CurrentAddress is SlotItemAddress addr &&
+                addr.Slot != null &&
+                addr.Slot.ID == Plugin.GunPocketSlotId)
+            {
+                IsSpecSlotLayoutRef(__instance) = false;
+                ShowResourceRef(__instance) = true;
+                ShowWeaponSkillsRef(__instance) = true;
+                __instance.ValidateDurability();
+                __instance.ValidateMastering();
+                __instance.UpdateInfo();
+            }
         }
     }
 }
