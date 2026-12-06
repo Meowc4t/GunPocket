@@ -21,6 +21,7 @@ namespace Meowcat.GunPocket.Patches
         private struct ActivePanelState
         {
             public SlotView View;
+            public GridView ExtraGridView;
             public Slot GunPocketSlot;
             public ItemContext ParentContext;
             public InventoryController InventoryController;
@@ -61,6 +62,8 @@ namespace Meowcat.GunPocket.Patches
             Slot gunPocketSlot = pocketsItem.Slots?.FirstOrDefault(s => s != null && s.ID == Plugin.GunPocketSlotId);
             if (gunPocketSlot == null) return;
 
+            Grid extraGrid = pocketsItem.Grids?.FirstOrDefault(g => g != null && g.ID == Plugin.ExtraPocketGridId);
+
             CleanupExisting(__instance);
 
             SlotView[] allSlotViews = Object.FindObjectsOfType<SlotView>(true);
@@ -75,10 +78,38 @@ namespace Meowcat.GunPocket.Patches
                 _cachedWeaponSilhouette = secondarySlotView.SlotBackImage.sprite;
             }
 
+            Transform pocketsTransform = __instance._slotViewsContainer.Find("Pockets Slot");
+            Transform slotParent = __instance._slotViewsContainer;
+
+            // If EnableExtraPockets is active, create a horizontal row container right above Pockets Slot
+            if (extraGrid != null)
+            {
+                GameObject rowObj = new GameObject("GunPocket Row", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+                rowObj.transform.SetParent(__instance._slotViewsContainer, false);
+                if (pocketsTransform != null)
+                {
+                    rowObj.transform.SetSiblingIndex(pocketsTransform.GetSiblingIndex());
+                }
+
+                HorizontalLayoutGroup hlg = rowObj.GetComponent<HorizontalLayoutGroup>();
+                hlg.spacing = 8f;
+                hlg.childControlWidth = false;
+                hlg.childControlHeight = false;
+                hlg.childForceExpandWidth = false;
+                hlg.childForceExpandHeight = false;
+
+                LayoutElement rowLe = rowObj.GetComponent<LayoutElement>();
+                rowLe.minHeight = 126f;
+                rowLe.preferredHeight = 126f;
+                rowLe.flexibleHeight = 0f;
+
+                slotParent = rowObj.transform;
+            }
+
             SlotView slotView;
             if (secondarySlotView != null)
             {
-                GameObject clone = Object.Instantiate(secondarySlotView.gameObject, __instance._slotViewsContainer, false);
+                GameObject clone = Object.Instantiate(secondarySlotView.gameObject, slotParent, false);
                 clone.SetActive(true);
                 slotView = clone.GetComponent<SlotView>();
                 foreach (ItemView childItemView in clone.GetComponentsInChildren<ItemView>(true))
@@ -89,7 +120,7 @@ namespace Meowcat.GunPocket.Patches
             else
             {
                 slotView = __instance.InstantiateSlotView(EquipmentSlot.SecondPrimaryWeapon);
-                slotView.transform.SetParent(__instance._slotViewsContainer, false);
+                slotView.transform.SetParent(slotParent, false);
             }
 
             slotView.name = "GunPocket Slot";
@@ -107,8 +138,7 @@ namespace Meowcat.GunPocket.Patches
                 }
             }
 
-            Transform pocketsTransform = __instance._slotViewsContainer.Find("Pockets Slot");
-            if (pocketsTransform != null)
+            if (extraGrid == null && pocketsTransform != null)
             {
                 slotView.transform.SetSiblingIndex(pocketsTransform.GetSiblingIndex());
             }
@@ -138,9 +168,29 @@ namespace Meowcat.GunPocket.Patches
                 slotView.SlotBackImage.gameObject.SetActive(false);
             }
 
+            // Instantiate the 3x2 extra pocket GridView to the right of GunPocket Slot if enabled
+            GridView extraGridView = null;
+            if (extraGrid != null)
+            {
+                GridView gridTemplate = Object.FindObjectsOfType<GridView>(true)
+                    .FirstOrDefault(v => v != null && v.name != "GunPocket ExtraGrid");
+                if (gridTemplate != null)
+                {
+                    extraGridView = Object.Instantiate(gridTemplate, slotParent, false);
+                    extraGridView.name = "GunPocket ExtraGrid";
+                    extraGridView.gameObject.SetActive(true);
+                    foreach (ItemView childItemView in extraGridView.GetComponentsInChildren<ItemView>(true))
+                    {
+                        Object.DestroyImmediate(childItemView.gameObject);
+                    }
+                    extraGridView.Show(extraGrid, parentContext, inventoryController, ItemUiContext.Instance, null);
+                }
+            }
+
             var state = new ActivePanelState
             {
                 View = slotView,
+                ExtraGridView = extraGridView,
                 GunPocketSlot = gunPocketSlot,
                 ParentContext = parentContext,
                 InventoryController = inventoryController,
@@ -153,6 +203,12 @@ namespace Meowcat.GunPocket.Patches
 
             slotView.Show(gunPocketSlot, parentContext, inventoryController, ItemUiContext.Instance, skills, insurance, false);
 
+            TMP_Text headerText = slotView.GetComponentInChildren<TMP_Text>(true);
+            if (headerText != null)
+            {
+                headerText.text = FormatHeaderLabel();
+            }
+
             if (slotView.FullBorder != null)
             {
                 slotView.FullBorder.rectTransform.offsetMin = new Vector2(-3f, -3f);
@@ -163,26 +219,43 @@ namespace Meowcat.GunPocket.Patches
                 slotView._emptyBorder.rectTransform.offsetMin = new Vector2(-3f, -3f);
                 slotView._emptyBorder.rectTransform.offsetMax = new Vector2(3f, 3f);
             }
-
-            TMP_Text headerText = slotView.GetComponentInChildren<TMP_Text>(true);
-            if (headerText != null)
-            {
-                headerText.text = FormatHeaderLabel();
-            }
         }
 
         internal static void CleanupExisting(ContainersPanel panel)
         {
             if (panel == null) return;
-            if (ActiveGunPocketViews.TryGetValue(panel, out ActivePanelState existing) && existing.View != null)
+            if (ActiveGunPocketViews.TryGetValue(panel, out ActivePanelState existing))
             {
-                existing.View.Close();
-                Object.DestroyImmediate(existing.View.gameObject);
+                if (existing.ExtraGridView != null)
+                {
+                    existing.ExtraGridView.Close();
+                    Object.DestroyImmediate(existing.ExtraGridView.gameObject);
+                }
+                if (existing.View != null)
+                {
+                    existing.View.Close();
+                    Object.DestroyImmediate(existing.View.gameObject);
+                }
             }
             ActiveGunPocketViews.Remove(panel);
 
             if (panel._slotViewsContainer != null)
             {
+                Transform staleRow = panel._slotViewsContainer.Find("GunPocket Row");
+                while (staleRow != null)
+                {
+                    foreach (GridView gv in staleRow.GetComponentsInChildren<GridView>(true))
+                    {
+                        gv.Close();
+                    }
+                    foreach (SlotView sv in staleRow.GetComponentsInChildren<SlotView>(true))
+                    {
+                        sv.Close();
+                    }
+                    Object.DestroyImmediate(staleRow.gameObject);
+                    staleRow = panel._slotViewsContainer.Find("GunPocket Row");
+                }
+
                 Transform stale = panel._slotViewsContainer.Find("GunPocket Slot");
                 while (stale != null)
                 {
@@ -235,8 +308,10 @@ namespace Meowcat.GunPocket.Patches
             SlotView slotView = state.View;
             if (panel == null || slotView == null) return;
 
-            float targetWidth = Mathf.Clamp(Plugin.ConfigSlotWidth.Value, 128f, 350f);
-            const float targetHeight = 126f;
+            float maxAllowedWidth = state.ExtraGridView != null ? 313f : 350f;
+            float targetWidth = Mathf.Clamp(Plugin.ConfigSlotWidth.Value, 128f, maxAllowedWidth);
+            float targetHeight = state.ExtraGridView != null ? 127f : 126f;
+
 
             if (slotView.transform is RectTransform slotRect)
             {
@@ -244,6 +319,7 @@ namespace Meowcat.GunPocket.Patches
                 slotRect.anchorMax = new Vector2(0f, slotRect.anchorMax.y);
                 slotRect.pivot = new Vector2(0f, slotRect.pivot.y);
                 slotRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, targetWidth);
+                slotRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, targetHeight);
             }
 
             if (slotView._slotPlace != null)
@@ -298,10 +374,14 @@ namespace Meowcat.GunPocket.Patches
 
                 if (slotView.transform is RectTransform rebuildRect)
                 {
-                    RectTransform contentRect = rebuildRect.parent as RectTransform;
+                    RectTransform rowRect = rebuildRect.parent as RectTransform;
+                    RectTransform contentRect = rowRect != null && rowRect.name == "GunPocket Row"
+                        ? rowRect.parent as RectTransform
+                        : rowRect;
                     RectTransform scrollRect = contentRect != null ? contentRect.parent as RectTransform : null;
 
                     LayoutRebuilder.ForceRebuildLayoutImmediate(rebuildRect);
+                    if (rowRect != null && rowRect != contentRect) LayoutRebuilder.ForceRebuildLayoutImmediate(rowRect);
                     if (contentRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
                     if (scrollRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(scrollRect);
 
@@ -353,6 +433,26 @@ namespace Meowcat.GunPocket.Patches
             {
                 compoundItem.Slots = __state;
             }
+        }
+    }
+
+    internal class GunPocketFilterExtraGridsPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(GridView), nameof(GridView.Show));
+        }
+
+        [PatchPrefix]
+        static bool Prefix(GridView __instance, Grid grid)
+        {
+            if (grid != null && grid.ID == Plugin.ExtraPocketGridId &&
+                __instance != null && __instance.name != "GunPocket ExtraGrid")
+            {
+                __instance.gameObject.SetActive(false);
+                return false;
+            }
+            return true;
         }
     }
 }

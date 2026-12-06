@@ -19,6 +19,7 @@ namespace Meowcat.GunPocket
     public class Plugin : BaseUnityPlugin
     {
         public const string GunPocketSlotId = "GunPocket";
+        public const string ExtraPocketGridId = "GunPocket_Extra";
 
         internal static ManualLogSource LogSource;
         internal static ConfigEntry<KeyboardShortcut> ConfigSwapHotkey;
@@ -28,6 +29,7 @@ namespace Meowcat.GunPocket
         private GunPocketShowPatch _showPatch;
         private GunPocketClosePatch _closePatch;
         private GunPocketFilterSpecialSlotsPatch _filterSpecialSlotsPatch;
+        private GunPocketFilterExtraGridsPatch _filterExtraGridsPatch;
         private GunPocketSwapper _swapper;
 
         private void Awake()
@@ -58,10 +60,12 @@ namespace Meowcat.GunPocket
                 )
             );
 
+            _filterExtraGridsPatch = new GunPocketFilterExtraGridsPatch();
             _showPatch = new GunPocketShowPatch();
             _closePatch = new GunPocketClosePatch();
             _filterSpecialSlotsPatch = new GunPocketFilterSpecialSlotsPatch();
 
+            _filterExtraGridsPatch.Enable();
             _showPatch.Enable();
             _closePatch.Enable();
             _filterSpecialSlotsPatch.Enable();
@@ -79,6 +83,7 @@ namespace Meowcat.GunPocket
             if (ConfigSlotWidth != null) ConfigSlotWidth.SettingChanged -= OnWidthSettingChanged;
             if (ConfigTargetSlot != null) ConfigTargetSlot.SettingChanged -= OnTargetSlotSettingChanged;
 
+            _filterExtraGridsPatch?.Disable();
             _showPatch?.Disable();
             _closePatch?.Disable();
             _filterSpecialSlotsPatch?.Disable();
