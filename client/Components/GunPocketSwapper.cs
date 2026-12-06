@@ -69,9 +69,9 @@ namespace Meowcat.GunPocket.Components
                 Item pocketItem = gunPocketSlot.ContainedItem;
                 Item targetItem = targetSlot.ContainedItem;
 
-                if (pocketItem == null && targetItem == null)
+                if (pocketItem == null)
                 {
-                    Plugin.LogSource.LogInfo("GunPocket swap skipped: both slots empty.");
+                    Plugin.LogSource.LogInfo("GunPocket swap skipped: gun pocket empty.");
                     return;
                 }
 
@@ -112,30 +112,6 @@ namespace Meowcat.GunPocket.Components
                     if (pocketItem is Weapon weaponToEquip)
                     {
                         await ProceedItemAsync(player, weaponToEquip);
-                    }
-                    return;
-                }
-
-                // Case 2: Gun Pocket is empty, target slot has a weapon -> Stow current weapon into Gun Pocket
-                if (pocketItem == null && targetItem != null)
-                {
-                    if (!gunPocketSlot.CanAccept(targetItem))
-                    {
-                        Plugin.LogSource.LogWarning($"{targetItem.ShortName.Localized()} cannot go into Gun Pocket.");
-                        return;
-                    }
-
-                    var stowOp = ItemManipulator.Move(targetItem, gunPocketSlot.CreateItemAddress(), invController, simulate: true);
-                    if (stowOp.Failed)
-                    {
-                        Plugin.LogSource.LogWarning(stowOp.Error?.ToString() ?? "Failed to stow weapon in Gun Pocket.");
-                        return;
-                    }
-
-                    var result = await invController.TryRunNetworkTransaction(stowOp);
-                    if (!result.Succeed)
-                    {
-                        Plugin.LogSource.LogWarning($"Stow transaction failed: {result.Error}");
                     }
                     return;
                 }
