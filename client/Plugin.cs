@@ -24,7 +24,6 @@ namespace Meowcat.GunPocket
         internal static ConfigEntry<KeyboardShortcut> ConfigSwapHotkey;
         internal static ConfigEntry<TargetWeaponSlot> ConfigTargetSlot;
         internal static ConfigEntry<float> ConfigSlotWidth;
-        internal static ConfigEntry<float> ConfigSlotBottomPadding;
 
         private GunPocketShowPatch _showPatch;
         private GunPocketClosePatch _closePatch;
@@ -55,17 +54,7 @@ namespace Meowcat.GunPocket
                 320f,
                 new ConfigDescription(
                     "Width (in pixels) of the Gun Pocket slot frame in the inventory UI.",
-                    new AcceptableValueRange<float>(128f, 512f)
-                )
-            );
-
-            ConfigSlotBottomPadding = Config.Bind(
-                "UI Layout",
-                "Bottom Spacing",
-                10f,
-                new ConfigDescription(
-                    "Extra vertical height/spacing (in pixels) below the Gun Pocket slot frame.",
-                    new AcceptableValueRange<float>(-10f, 40f)
+                    new AcceptableValueRange<float>(128f, 350f)
                 )
             );
 
@@ -79,11 +68,17 @@ namespace Meowcat.GunPocket
 
             _swapper = gameObject.AddComponent<GunPocketSwapper>();
 
+            ConfigSlotWidth.SettingChanged += OnWidthSettingChanged;
+            ConfigTargetSlot.SettingChanged += OnTargetSlotSettingChanged;
+
             LogSource.LogInfo("GunPocket 1.0.0 loaded!");
         }
 
         private void OnDestroy()
         {
+            if (ConfigSlotWidth != null) ConfigSlotWidth.SettingChanged -= OnWidthSettingChanged;
+            if (ConfigTargetSlot != null) ConfigTargetSlot.SettingChanged -= OnTargetSlotSettingChanged;
+
             _showPatch?.Disable();
             _closePatch?.Disable();
             _filterSpecialSlotsPatch?.Disable();
@@ -102,6 +97,16 @@ namespace Meowcat.GunPocket
                 TargetWeaponSlot.Holster => EquipmentSlot.Holster,
                 _ => EquipmentSlot.SecondPrimaryWeapon
             };
+        }
+
+        private static void OnWidthSettingChanged(object sender, System.EventArgs e)
+        {
+            GunPocketShowPatch.RefreshAllActiveWidths();
+        }
+
+        private static void OnTargetSlotSettingChanged(object sender, System.EventArgs e)
+        {
+            GunPocketShowPatch.UpdateAllHeaders();
         }
     }
 }

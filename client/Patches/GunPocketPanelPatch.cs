@@ -18,7 +18,17 @@ namespace Meowcat.GunPocket.Patches
 {
     internal class GunPocketShowPatch : ModulePatch
     {
-        internal static readonly Dictionary<ContainersPanel, SlotView> ActiveGunPocketViews = new();
+        private struct ActivePanelState
+        {
+            public SlotView View;
+            public Slot GunPocketSlot;
+            public ItemContext ParentContext;
+            public InventoryController InventoryController;
+            public SkillManager Skills;
+            public InsuranceCompany Insurance;
+        }
+
+        private static readonly Dictionary<ContainersPanel, ActivePanelState> ActiveGunPocketViews = new();
         private static Sprite _cachedWeaponSilhouette;
 
         protected override MethodBase GetTargetMethod()
@@ -38,7 +48,6 @@ namespace Meowcat.GunPocket.Patches
         {
             if (__instance == null || equipment == null || inventoryController == null) return;
 
-            // Only render GunPocket on the player's own equipment panel (skip corpses/bots)
             if (equipment.GetSlot(EquipmentSlot.Dogtag) != null &&
                 __instance._slotViewsContainer != null &&
                 __instance._slotViewsContainer.Find("Pockets Slot/Dogtag Slot") != null)
@@ -54,7 +63,6 @@ namespace Meowcat.GunPocket.Patches
 
             CleanupExisting(__instance);
 
-            // Find EquipmentTab's SecondPrimaryWeapon (ON BACK) SlotView even when EquipmentTab is inactive (v.Slot == null)
             SlotView[] allSlotViews = Object.FindObjectsOfType<SlotView>(true);
             SlotView secondarySlotView =
                 allSlotViews.FirstOrDefault(v => v != null && v.Slot != null &&
@@ -73,7 +81,6 @@ namespace Meowcat.GunPocket.Patches
                 GameObject clone = Object.Instantiate(secondarySlotView.gameObject, __instance._slotViewsContainer, false);
                 clone.SetActive(true);
                 slotView = clone.GetComponent<SlotView>();
-                // Destroy any cloned child ItemView from ON BACK before calling Show()
                 foreach (ItemView childItemView in clone.GetComponentsInChildren<ItemView>(true))
                 {
                     Object.DestroyImmediate(childItemView.gameObject);
@@ -100,14 +107,12 @@ namespace Meowcat.GunPocket.Patches
                 }
             }
 
-            // Position right ABOVE "Pockets Slot" (and below TacticalVest if equipped)
             Transform pocketsTransform = __instance._slotViewsContainer.Find("Pockets Slot");
             if (pocketsTransform != null)
             {
                 slotView.transform.SetSiblingIndex(pocketsTransform.GetSiblingIndex());
             }
 
-            // Disable header click & hide only the '>' dropdown arrow while keeping the gray header bar
             SlotViewHeader slotHeader = slotView.GetComponentInChildren<SlotViewHeader>(true);
             if (slotHeader != null)
             {
@@ -133,6 +138,21 @@ namespace Meowcat.GunPocket.Patches
                 slotView.SlotBackImage.gameObject.SetActive(false);
             }
 
+            var state = new ActivePanelState
+            {
+                View = slotView,
+                GunPocketSlot = gunPocketSlot,
+                ParentContext = parentContext,
+                InventoryController = inventoryController,
+                Skills = skills,
+                Insurance = insurance
+            };
+            ActiveGunPocketViews[__instance] = state;
+
+            ApplySlotWidth(__instance, state, reshowItem: false);
+
+            slotView.Show(gunPocketSlot, parentContext, inventoryController, ItemUiContext.Instance, skills, insurance, false);
+
             if (slotView.FullBorder != null)
             {
                 slotView.FullBorder.rectTransform.offsetMin = new Vector2(-3f, -3f);
@@ -144,9 +164,79 @@ namespace Meowcat.GunPocket.Patches
                 slotView._emptyBorder.rectTransform.offsetMax = new Vector2(3f, 3f);
             }
 
-            float targetWidth = Plugin.ConfigSlotWidth.Value;
+            TMP_Text headerText = slotView.GetComponentInChildren<TMP_Text>(true);
+            if (headerText != null)
+            {
+                headerText.text = FormatHeaderLabel();
+            }
+        }
+
+        internal static void CleanupExisting(ContainersPanel panel)
+        {
+            if (panel == null) return;
+            if (ActiveGunPocketViews.TryGetValue(panel, out ActivePanelState existing) && existing.View != null)
+            {
+                existing.View.Close();
+                Object.DestroyImmediate(existing.View.gameObject);
+            }
+            ActiveGunPocketViews.Remove(panel);
+
+            if (panel._slotViewsContainer != null)
+            {
+                Transform stale = panel._slotViewsContainer.Find("GunPocket Slot");
+                while (stale != null)
+                {
+                    SlotView staleView = stale.GetComponent<SlotView>();
+                    if (staleView != null) staleView.Close();
+                    Object.DestroyImmediate(stale.gameObject);
+                    stale = panel._slotViewsContainer.Find("GunPocket Slot");
+                }
+            }
+        }
+
+        internal static string FormatHeaderLabel()
+        {
+            return $"GUN POCKET > {Plugin.ConfigTargetSlot.Value.ToString().ToUpperInvariant()}";
+        }
+
+        internal static void UpdateAllHeaders()
+        {
+            string label = FormatHeaderLabel();
+            foreach (KeyValuePair<ContainersPanel, ActivePanelState> kvp in ActiveGunPocketViews.ToList())
+            {
+                if (kvp.Key == null || kvp.Value.View == null)
+                {
+                    ActiveGunPocketViews.Remove(kvp.Key);
+                    continue;
+                }
+                TMP_Text headerText = kvp.Value.View.GetComponentInChildren<TMP_Text>(true);
+                if (headerText != null)
+                {
+                    headerText.text = label;
+                }
+            }
+        }
+
+        internal static void RefreshAllActiveWidths()
+        {
+            foreach (KeyValuePair<ContainersPanel, ActivePanelState> kvp in ActiveGunPocketViews.ToList())
+            {
+                if (kvp.Key == null || kvp.Value.View == null)
+                {
+                    ActiveGunPocketViews.Remove(kvp.Key);
+                    continue;
+                }
+                ApplySlotWidth(kvp.Key, kvp.Value, reshowItem: true);
+            }
+        }
+
+        private static void ApplySlotWidth(ContainersPanel panel, ActivePanelState state, bool reshowItem)
+        {
+            SlotView slotView = state.View;
+            if (panel == null || slotView == null) return;
+
+            float targetWidth = Mathf.Clamp(Plugin.ConfigSlotWidth.Value, 128f, 350f);
             const float targetHeight = 126f;
-            float totalHeight = targetHeight + Plugin.ConfigSlotBottomPadding.Value;
 
             if (slotView.transform is RectTransform slotRect)
             {
@@ -161,9 +251,9 @@ namespace Meowcat.GunPocket.Patches
                 slotView._slotPlace.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, targetWidth);
             }
 
-            if (__instance._slotViewsContainer != null)
+            if (panel._slotViewsContainer != null)
             {
-                VerticalLayoutGroup vlg = __instance._slotViewsContainer.GetComponent<VerticalLayoutGroup>();
+                VerticalLayoutGroup vlg = panel._slotViewsContainer.GetComponent<VerticalLayoutGroup>();
                 if (vlg != null)
                 {
                     vlg.childForceExpandWidth = false;
@@ -174,41 +264,48 @@ namespace Meowcat.GunPocket.Patches
             layout.minWidth = targetWidth;
             layout.preferredWidth = targetWidth;
             layout.flexibleWidth = 0f;
-            layout.minHeight = totalHeight;
-            layout.preferredHeight = totalHeight;
+            layout.minHeight = targetHeight;
+            layout.preferredHeight = targetHeight;
             layout.flexibleHeight = 0f;
 
-            // Now call Show() AFTER the container already has its exact target dimensions
-            slotView.Show(gunPocketSlot, parentContext, inventoryController, ItemUiContext.Instance, skills, insurance, false);
-
-            TMP_Text headerText = slotView.GetComponentInChildren<TMP_Text>(true);
-            if (headerText != null)
+            if (reshowItem && state.GunPocketSlot != null && state.InventoryController != null)
             {
-                headerText.text = "GUN POCKET";
-            }
+                slotView.Close();
+                slotView.Show(state.GunPocketSlot, state.ParentContext, state.InventoryController, ItemUiContext.Instance, state.Skills, state.Insurance, false);
 
-            ActiveGunPocketViews[__instance] = slotView;
-        }
-
-        internal static void CleanupExisting(ContainersPanel panel)
-        {
-            if (panel == null) return;
-            if (ActiveGunPocketViews.TryGetValue(panel, out SlotView existing) && existing != null)
-            {
-                existing.Close();
-                Object.DestroyImmediate(existing.gameObject);
-            }
-            ActiveGunPocketViews.Remove(panel);
-
-            if (panel._slotViewsContainer != null)
-            {
-                Transform stale = panel._slotViewsContainer.Find("GunPocket Slot");
-                while (stale != null)
+                TMP_Text headerText = slotView.GetComponentInChildren<TMP_Text>(true);
+                if (headerText != null)
                 {
-                    SlotView staleView = stale.GetComponent<SlotView>();
-                    if (staleView != null) staleView.Close();
-                    Object.DestroyImmediate(stale.gameObject);
-                    stale = panel._slotViewsContainer.Find("GunPocket Slot");
+                    headerText.text = FormatHeaderLabel();
+                }
+
+                if (_cachedWeaponSilhouette != null && slotView.SlotBackImage != null)
+                {
+                    slotView.SetSlotBackImage(_cachedWeaponSilhouette);
+                    slotView.SlotBackImage.preserveAspect = true;
+                }
+
+                if (slotView.FullBorder != null)
+                {
+                    slotView.FullBorder.rectTransform.offsetMin = new Vector2(-3f, -3f);
+                    slotView.FullBorder.rectTransform.offsetMax = new Vector2(3f, 3f);
+                }
+                if (slotView._emptyBorder != null)
+                {
+                    slotView._emptyBorder.rectTransform.offsetMin = new Vector2(-3f, -3f);
+                    slotView._emptyBorder.rectTransform.offsetMax = new Vector2(3f, 3f);
+                }
+
+                if (slotView.transform is RectTransform rebuildRect)
+                {
+                    RectTransform contentRect = rebuildRect.parent as RectTransform;
+                    RectTransform scrollRect = contentRect != null ? contentRect.parent as RectTransform : null;
+
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(rebuildRect);
+                    if (contentRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
+                    if (scrollRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(scrollRect);
+
+                    Canvas.ForceUpdateCanvases();
                 }
             }
         }
