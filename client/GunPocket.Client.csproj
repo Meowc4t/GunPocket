@@ -5,7 +5,7 @@
         <RootNamespace>Meowcat.GunPocket</RootNamespace>
         <Nullable>disable</Nullable>
         <Authors>Meowcat</Authors>
-        <AssemblyVersion>1.0.0</AssemblyVersion>
+        <AssemblyVersion>0.1.0</AssemblyVersion>
         <FileVersion>$(AssemblyVersion)</FileVersion>
         <Version>$(AssemblyVersion)</Version>
         <LangVersion>latest</LangVersion>

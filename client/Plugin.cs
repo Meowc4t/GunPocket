@@ -15,7 +15,7 @@ namespace Meowcat.GunPocket
         Holster
     }
 
-    [BepInPlugin("com.meowcat.gunpocket", "GunPocket", "1.0.0")]
+    [BepInPlugin("com.meowcat.gunpocket", "GunPocket", "0.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string GunPocketSlotId = "GunPocket";
