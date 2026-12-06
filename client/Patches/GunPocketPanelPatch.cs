@@ -31,6 +31,7 @@ namespace Meowcat.GunPocket.Patches
 
         private static readonly Dictionary<ContainersPanel, ActivePanelState> ActiveGunPocketViews = new();
         private static Sprite _cachedWeaponSilhouette;
+        private static Sprite _cachedHolsterSilhouette;
 
         protected override MethodBase GetTargetMethod()
         {
@@ -76,6 +77,17 @@ namespace Meowcat.GunPocket.Patches
             if (secondarySlotView != null && secondarySlotView.SlotBackImage != null && secondarySlotView.SlotBackImage.sprite != null)
             {
                 _cachedWeaponSilhouette = secondarySlotView.SlotBackImage.sprite;
+            }
+
+            SlotView holsterSlotView =
+                allSlotViews.FirstOrDefault(v => v != null && v.Slot != null &&
+                                                v.Slot.ID == nameof(EquipmentSlot.Holster)) ??
+                allSlotViews.FirstOrDefault(v => v != null &&
+                                                string.Equals(v.GetComponentInChildren<TMP_Text>(true)?.text, "HOLSTER", StringComparison.OrdinalIgnoreCase));
+
+            if (holsterSlotView != null && holsterSlotView.SlotBackImage != null && holsterSlotView.SlotBackImage.sprite != null)
+            {
+                _cachedHolsterSilhouette = holsterSlotView.SlotBackImage.sprite;
             }
 
             Transform pocketsTransform = __instance._slotViewsContainer.Find("Pockets Slot");
@@ -219,6 +231,35 @@ namespace Meowcat.GunPocket.Patches
                 slotView._emptyBorder.rectTransform.offsetMin = new Vector2(-3f, -3f);
                 slotView._emptyBorder.rectTransform.offsetMax = new Vector2(3f, 3f);
             }
+
+            ApplySlotSilhouette(slotView, state.ExtraGridView != null);
+        }
+
+        private static void ApplySlotSilhouette(SlotView slotView, bool hasExtraGrid)
+        {
+            if (slotView == null || slotView.SlotBackImage == null) return;
+
+            float maxAllowedWidth = hasExtraGrid ? 313f : 350f;
+            float targetWidth = Mathf.Clamp(Plugin.ConfigSlotWidth.Value, 128f, maxAllowedWidth);
+
+            Sprite chosen = (targetWidth < 210f && _cachedHolsterSilhouette != null)
+                ? _cachedHolsterSilhouette
+                : _cachedWeaponSilhouette;
+
+            if (chosen != null)
+            {
+                slotView.SetSlotBackImage(chosen);
+                slotView.SlotBackImage.preserveAspect = true;
+                RectTransform rt = slotView.SlotBackImage.rectTransform;
+                rt.anchorMin = new Vector2(0.08f, 0.08f);
+                rt.anchorMax = new Vector2(0.92f, 0.92f);
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+            }
+            else
+            {
+                slotView.SlotBackImage.gameObject.SetActive(false);
+            }
         }
 
         internal static void CleanupExisting(ContainersPanel panel)
@@ -269,8 +310,25 @@ namespace Meowcat.GunPocket.Patches
 
         internal static string FormatHeaderLabel(bool hasExtraGrid = false)
         {
-            string prefix = hasExtraGrid ? "GUN POCKETS" : "GUN POCKET";
-            return $"{prefix} > {Plugin.ConfigTargetSlot.Value.ToString().ToUpperInvariant()}";
+            float maxAllowedWidth = hasExtraGrid ? 313f : 350f;
+            float effectiveWidth = Mathf.Clamp(Plugin.ConfigSlotWidth.Value, 128f, maxAllowedWidth);
+            bool compact = effectiveWidth < 210f;
+
+            string prefix = compact
+                ? "GUN PKT."
+                : (hasExtraGrid ? "GUN POCKETS" : "GUN POCKET");
+
+            string target = compact
+                ? Plugin.ConfigTargetSlot.Value switch
+                {
+                    TargetWeaponSlot.Primary => "PRI",
+                    TargetWeaponSlot.Secondary => "SEC",
+                    TargetWeaponSlot.Holster => "HOL",
+                    _ => "SEC"
+                }
+                : Plugin.ConfigTargetSlot.Value.ToString().ToUpperInvariant();
+
+            return $"{prefix} > {target}";
         }
 
         internal static void UpdateAllHeaders()
@@ -371,6 +429,8 @@ namespace Meowcat.GunPocket.Patches
                     slotView._emptyBorder.rectTransform.offsetMin = new Vector2(-3f, -3f);
                     slotView._emptyBorder.rectTransform.offsetMax = new Vector2(3f, 3f);
                 }
+
+                ApplySlotSilhouette(slotView, state.ExtraGridView != null);
 
                 if (slotView.transform is RectTransform rebuildRect)
                 {
