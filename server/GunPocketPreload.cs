@@ -31,16 +31,23 @@ public sealed class GunPocketPreload(TemplateTable templateTable, ISptLogger<Gun
     public Task OnLoadAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        ApplyOrSync(templateTable, logger, isPostLoadSync: false);
+        return Task.CompletedTask;
+    }
 
-        GunPocketServerConfig config = LoadOrCreateConfig();
+    internal static void ApplyOrSync(TemplateTable templateTable, ISptLogger<GunPocketPreload> logger, bool isPostLoadSync)
+    {
+        GunPocketServerConfig config = LoadOrCreateConfig(logger);
 
         if (!templateTable.Items.TryGetValue(DefaultInventoryId, out TemplateItem? defaultInv) ||
             defaultInv.Properties?.Slots is null)
         {
-            logger.Error("[GunPocket] Default Inventory template not found.");
-            return Task.CompletedTask;
+            if (!isPostLoadSync) logger.Error("[GunPocket] Default Inventory template not found.");
+            return;
         }
 
+        Slot? primarySlot = defaultInv.Properties.Slots
+            .FirstOrDefault(s => string.Equals(s.Name, "FirstPrimaryWeapon", StringComparison.OrdinalIgnoreCase));
         Slot? secondarySlot = defaultInv.Properties.Slots
             .FirstOrDefault(s => string.Equals(s.Name, "SecondPrimaryWeapon", StringComparison.OrdinalIgnoreCase));
         Slot? holsterSlot = defaultInv.Properties.Slots
@@ -48,18 +55,15 @@ public sealed class GunPocketPreload(TemplateTable templateTable, ISptLogger<Gun
 
         if (secondarySlot?.Properties?.Filters is null)
         {
-            logger.Error("[GunPocket] SecondPrimaryWeapon slot filters not found.");
-            return Task.CompletedTask;
+            if (!isPostLoadSync) logger.Error("[GunPocket] SecondPrimaryWeapon slot filters not found.");
+            return;
         }
 
         HashSet<MongoId> mergedAllowed = new();
-        foreach (SlotFilter filter in secondarySlot.Properties.Filters)
+        foreach (Slot? sourceSlot in new[] { primarySlot, secondarySlot, holsterSlot })
         {
-            if (filter.Filter is not null) mergedAllowed.UnionWith(filter.Filter);
-        }
-        if (holsterSlot?.Properties?.Filters is not null)
-        {
-            foreach (SlotFilter filter in holsterSlot.Properties.Filters)
+            if (sourceSlot?.Properties?.Filters is null) continue;
+            foreach (SlotFilter filter in sourceSlot.Properties.Filters)
             {
                 if (filter.Filter is not null) mergedAllowed.UnionWith(filter.Filter);
             }
@@ -71,12 +75,14 @@ public sealed class GunPocketPreload(TemplateTable templateTable, ISptLogger<Gun
             if (!templateTable.Items.TryGetValue(pocketsId, out TemplateItem? pocketsTemplate) ||
                 pocketsTemplate.Properties?.Slots is null)
             {
-                logger.Warning($"[GunPocket] Pockets template {pocketsId} not found.");
+                if (!isPostLoadSync) logger.Warning($"[GunPocket] Pockets template {pocketsId} not found.");
                 continue;
             }
 
             List<Slot> slots = pocketsTemplate.Properties.Slots.ToList();
-            if (!slots.Any(s => string.Equals(s.Name, GunPocketSlotId, StringComparison.OrdinalIgnoreCase)))
+            Slot? existingSlot = slots.FirstOrDefault(s => string.Equals(s.Name, GunPocketSlotId, StringComparison.OrdinalIgnoreCase));
+
+            if (existingSlot is null)
             {
                 Slot gunPocketSlot = secondarySlot with
                 {
@@ -100,18 +106,30 @@ public sealed class GunPocketPreload(TemplateTable templateTable, ISptLogger<Gun
                 updatedCount++;
                 logger.Info($"[GunPocket] Added {GunPocketSlotId} ({mergedAllowed.Count} allowed weapon IDs) to Pockets {pocketsId}.");
             }
+            else if (isPostLoadSync && existingSlot.Properties?.Filters is not null)
+            {
+                SlotFilter? firstFilter = existingSlot.Properties.Filters.FirstOrDefault();
+                int previousCount = firstFilter?.Filter?.Count ?? 0;
+                if (firstFilter is not null && mergedAllowed.Count > previousCount)
+                {
+                    firstFilter.Filter = mergedAllowed;
+                    logger.Info($"[GunPocket] Synced {GunPocketSlotId} filter ({previousCount} -> {mergedAllowed.Count} allowed weapon IDs) on Pockets {pocketsId}.");
+                }
+            }
 
             if (config.EnableExtraPockets)
             {
-                ApplyExtraPocketGrid(pocketsTemplate, pocketsId);
+                ApplyExtraPocketGrid(pocketsTemplate, pocketsId, logger);
             }
         }
 
-        logger.Info($"[GunPocket] Server initialization complete ({updatedCount} template(s) updated, EnableExtraPockets={config.EnableExtraPockets}).");
-        return Task.CompletedTask;
+        if (!isPostLoadSync)
+        {
+            logger.Info($"[GunPocket] Server initialization complete ({updatedCount} template(s) updated, EnableExtraPockets={config.EnableExtraPockets}).");
+        }
     }
 
-    private void ApplyExtraPocketGrid(TemplateItem pocketsTemplate, MongoId pocketsId)
+    private static void ApplyExtraPocketGrid(TemplateItem pocketsTemplate, MongoId pocketsId, ISptLogger<GunPocketPreload> logger)
     {
         if (pocketsTemplate.Properties?.Grids is null || !pocketsTemplate.Properties.Grids.Any()) return;
 
@@ -140,7 +158,7 @@ public sealed class GunPocketPreload(TemplateTable templateTable, ISptLogger<Gun
         logger.Info($"[GunPocket] Added 3x2 {ExtraPocketGridId} grid to Pockets {pocketsId}.");
     }
 
-    private GunPocketServerConfig LoadOrCreateConfig()
+    private static GunPocketServerConfig LoadOrCreateConfig(ISptLogger<GunPocketPreload> logger)
     {
         try
         {
@@ -168,5 +186,16 @@ public sealed class GunPocketPreload(TemplateTable templateTable, ISptLogger<Gun
             logger.Warning($"[GunPocket] Failed to load config.json, using defaults: {ex.Message}");
             return new GunPocketServerConfig();
         }
+    }
+}
+
+[Injectable(TypePriority = OnLoadOrder.PostLoad + 1)]
+public sealed class GunPocketPostLoadSync(TemplateTable templateTable, ISptLogger<GunPocketPreload> logger) : IOnLoad
+{
+    public Task OnLoadAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        GunPocketPreload.ApplyOrSync(templateTable, logger, isPostLoadSync: true);
+        return Task.CompletedTask;
     }
 }
