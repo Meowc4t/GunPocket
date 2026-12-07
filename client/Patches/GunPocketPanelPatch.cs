@@ -199,7 +199,7 @@ namespace Meowcat.GunPocket.Patches
                         Object.DestroyImmediate(childItemView.gameObject);
                     }
                     extraGridView.Show(extraGrid, parentContext, inventoryController, ItemUiContext.Instance, null);
-                    RegisterExtraGridInUiFixes(pocketsItem.TemplateId, extraGrid.GridWidth, extraGrid.GridHeight);
+                    RegisterPocketsInUiFixes(pocketsItem);
                 }
             }
 
@@ -457,11 +457,11 @@ namespace Meowcat.GunPocket.Patches
         private static void EnsureUiFixesFields()
         {
             if (_checkedUiFixesFields) return;
-            _checkedUiFixesFields = true;
 
             Type multiGridType = AccessTools.TypeByName("UIFixes.MultiGrid");
             if (multiGridType != null)
             {
+                _checkedUiFixesFields = true;
                 _uiFixesGridOffsets = AccessTools.Field(multiGridType, "GridOffsets")
                     ?.GetValue(null) as Dictionary<string, Dictionary<string, Vector2Int>>;
                 _uiFixesGridsByLocation = AccessTools.Field(multiGridType, "GridsByLocation")
@@ -469,38 +469,54 @@ namespace Meowcat.GunPocket.Patches
             }
         }
 
-        internal static bool IsExtraGridRegisteredInUiFixes(string pocketsTemplateId)
+        internal static bool IsPocketsRegisteredInUiFixes(CompoundItem pocketsItem)
         {
+            if (pocketsItem == null || pocketsItem.Grids == null) return false;
+            string pocketsTemplateId = pocketsItem.TemplateId;
             if (string.IsNullOrEmpty(pocketsTemplateId)) return false;
+
             EnsureUiFixesFields();
             return _uiFixesGridOffsets != null &&
-                   _uiFixesGridOffsets.TryGetValue(pocketsTemplateId, out Dictionary<string, Vector2Int> offsets) &&
-                   offsets.ContainsKey(Plugin.ExtraPocketGridId);
+                    _uiFixesGridOffsets.TryGetValue(pocketsTemplateId, out Dictionary<string, Vector2Int> offsets) &&
+                    offsets.ContainsKey(Plugin.ExtraPocketGridId) &&
+                    offsets.Count >= pocketsItem.Grids.Length;
         }
 
-        internal static void RegisterExtraGridInUiFixes(string pocketsTemplateId, int width, int height)
+        internal static void RegisterPocketsInUiFixes(CompoundItem pocketsItem)
         {
+            if (pocketsItem == null || pocketsItem.Grids == null) return;
+            string pocketsTemplateId = pocketsItem.TemplateId;
             if (string.IsNullOrEmpty(pocketsTemplateId)) return;
+
             EnsureUiFixesFields();
+            if (_uiFixesGridOffsets == null) return;
 
-            if (_uiFixesGridOffsets == null || !_uiFixesGridOffsets.TryGetValue(pocketsTemplateId, out Dictionary<string, Vector2Int> offsets))
-                return;
+            var offsets = new Dictionary<string, Vector2Int>();
+            var byLoc = new Dictionary<int, Dictionary<int, string>>();
 
-            if (offsets.ContainsKey(Plugin.ExtraPocketGridId))
-                return;
-
-            const int offsetX = 0;
-            const int offsetY = 10;
-            offsets[Plugin.ExtraPocketGridId] = new Vector2Int(offsetX, offsetY);
-
-            if (_uiFixesGridsByLocation != null)
+            int cursorX = 0;
+            foreach (Grid grid in pocketsItem.Grids)
             {
-                if (!_uiFixesGridsByLocation.TryGetValue(pocketsTemplateId, out Dictionary<int, Dictionary<int, string>> byLoc))
+                if (grid == null || string.IsNullOrEmpty(grid.ID)) continue;
+
+                int offsetX;
+                int offsetY;
+                if (grid.ID == Plugin.ExtraPocketGridId)
                 {
-                    byLoc = new Dictionary<int, Dictionary<int, string>>();
-                    _uiFixesGridsByLocation[pocketsTemplateId] = byLoc;
+                    offsetX = 0;
+                    offsetY = 10;
+                }
+                else
+                {
+                    offsetX = cursorX;
+                    offsetY = 0;
+                    cursorX += Math.Max(1, grid.GridWidth);
                 }
 
+                offsets[grid.ID] = new Vector2Int(offsetX, offsetY);
+
+                int width = Math.Max(1, grid.GridWidth);
+                int height = Math.Max(1, grid.GridHeight);
                 for (int x = offsetX; x < offsetX + width; x++)
                 {
                     if (!byLoc.TryGetValue(x, out Dictionary<int, string> col))
@@ -510,12 +526,18 @@ namespace Meowcat.GunPocket.Patches
                     }
                     for (int y = offsetY; y < offsetY + height; y++)
                     {
-                        col[y] = Plugin.ExtraPocketGridId;
+                        col[y] = grid.ID;
                     }
                 }
             }
 
-            Plugin.LogSource.LogDebug($"Registered '{Plugin.ExtraPocketGridId}' in UIFixes.MultiGrid for template '{pocketsTemplateId}'.");
+            _uiFixesGridOffsets[pocketsTemplateId] = offsets;
+            if (_uiFixesGridsByLocation != null)
+            {
+                _uiFixesGridsByLocation[pocketsTemplateId] = byLoc;
+            }
+
+            Plugin.LogSource.LogDebug($"Registered {offsets.Count} pocket grid(s) in UIFixes.MultiGrid for template '{pocketsTemplateId}'.");
         }
     }
 
@@ -626,40 +648,18 @@ namespace Meowcat.GunPocket.Patches
         }
 
         [PatchPrefix]
-        static void Prefix(ref GridView initialGridView)
+        static void Prefix(GridView initialGridView)
         {
-            if (initialGridView?.Grid?.ID != Plugin.ExtraPocketGridId ||
-                initialGridView.Grid.ParentItem is not CompoundItem parentItem)
+            if (initialGridView?.Grid?.ParentItem is not CompoundItem parentItem)
                 return;
 
-            string templateId = parentItem.TemplateId;
-            if (GunPocketShowPatch.IsExtraGridRegisteredInUiFixes(templateId))
+            if (parentItem.Grids == null || !parentItem.Grids.Any(g => g != null && g.ID == Plugin.ExtraPocketGridId))
                 return;
 
-            Transform container = initialGridView.transform.parent?.parent;
-            Transform pocketsSlot = container != null ? container.Find("Pockets Slot") : null;
-            GridView basePocketGrid = pocketsSlot != null
-                ? pocketsSlot.GetComponentsInChildren<GridView>(true)
-                    .FirstOrDefault(v => v != null && v.Grid != null && v.Grid.ID != Plugin.ExtraPocketGridId)
-                : null;
-
-            if (basePocketGrid != null)
+            if (!GunPocketShowPatch.IsPocketsRegisteredInUiFixes(parentItem))
             {
-                initialGridView = basePocketGrid;
+                GunPocketShowPatch.RegisterPocketsInUiFixes(parentItem);
             }
-        }
-
-        [PatchPostfix]
-        static void Postfix(GridView initialGridView)
-        {
-            if (initialGridView?.Grid?.ParentItem is not CompoundItem parentItem) return;
-            string templateId = parentItem.TemplateId;
-            if (GunPocketShowPatch.IsExtraGridRegisteredInUiFixes(templateId)) return;
-
-            Grid extraGrid = parentItem.Grids?.FirstOrDefault(g => g != null && g.ID == Plugin.ExtraPocketGridId);
-            if (extraGrid == null) return;
-
-            GunPocketShowPatch.RegisterExtraGridInUiFixes(templateId, extraGrid.GridWidth, extraGrid.GridHeight);
         }
     }
 }

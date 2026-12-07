@@ -17,6 +17,7 @@ namespace Meowcat.GunPocket
     }
 
     [BepInPlugin("com.meowcat.gunpocket", "GunPocket", "0.1.3")]
+    [BepInDependency("com.tyfon.uifixes", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
         public const string GunPocketSlotId = "GunPocket";
