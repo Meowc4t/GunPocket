@@ -16,7 +16,7 @@ namespace Meowcat.GunPocket
         Holster
     }
 
-    [BepInPlugin("com.meowcat.gunpocket", "GunPocket", "0.1.2")]
+    [BepInPlugin("com.meowcat.gunpocket", "GunPocket", "0.1.3")]
     public class Plugin : BaseUnityPlugin
     {
         public const string GunPocketSlotId = "GunPocket";
@@ -93,7 +93,7 @@ namespace Meowcat.GunPocket
             ConfigSlotWidth.SettingChanged += OnWidthSettingChanged;
             ConfigTargetSlot.SettingChanged += OnTargetSlotSettingChanged;
 
-            LogSource.LogInfo("GunPocket v0.1.2 loaded!");
+            LogSource.LogInfo("GunPocket v0.1.3 loaded!");
         }
 
         private void OnDestroy()
