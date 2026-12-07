@@ -16,7 +16,7 @@ namespace Meowcat.GunPocket
         Holster
     }
 
-    [BepInPlugin("com.meowcat.gunpocket", "GunPocket", "0.1.3")]
+    [BepInPlugin("com.meowcat.gunpocket", "GunPocket", "0.1.4")]
     [BepInDependency("com.tyfon.uifixes", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -94,7 +94,7 @@ namespace Meowcat.GunPocket
             ConfigSlotWidth.SettingChanged += OnWidthSettingChanged;
             ConfigTargetSlot.SettingChanged += OnTargetSlotSettingChanged;
 
-            LogSource.LogInfo("GunPocket v0.1.3 loaded!");
+            LogSource.LogInfo("GunPocket v0.1.4 loaded!");
         }
 
         private void OnDestroy()
