@@ -30,6 +30,9 @@ namespace Meowcat.GunPocket.Patches
         }
 
         private static readonly Dictionary<ContainersPanel, ActivePanelState> ActiveGunPocketViews = new();
+         private static bool _checkedUiFixesFields;
+        private static Dictionary<string, Dictionary<string, Vector2Int>> _uiFixesGridOffsets;
+        private static Dictionary<string, Dictionary<int, Dictionary<int, string>>> _uiFixesGridsByLocation;
         private static Sprite _cachedWeaponSilhouette;
         private static Sprite _cachedHolsterSilhouette;
 
@@ -196,6 +199,7 @@ namespace Meowcat.GunPocket.Patches
                         Object.DestroyImmediate(childItemView.gameObject);
                     }
                     extraGridView.Show(extraGrid, parentContext, inventoryController, ItemUiContext.Instance, null);
+                    RegisterExtraGridInUiFixes(pocketsItem.TemplateId, extraGrid.GridWidth, extraGrid.GridHeight);
                 }
             }
 
@@ -449,6 +453,70 @@ namespace Meowcat.GunPocket.Patches
                 }
             }
         }
+
+        private static void EnsureUiFixesFields()
+        {
+            if (_checkedUiFixesFields) return;
+            _checkedUiFixesFields = true;
+
+            Type multiGridType = AccessTools.TypeByName("UIFixes.MultiGrid");
+            if (multiGridType != null)
+            {
+                _uiFixesGridOffsets = AccessTools.Field(multiGridType, "GridOffsets")
+                    ?.GetValue(null) as Dictionary<string, Dictionary<string, Vector2Int>>;
+                _uiFixesGridsByLocation = AccessTools.Field(multiGridType, "GridsByLocation")
+                    ?.GetValue(null) as Dictionary<string, Dictionary<int, Dictionary<int, string>>>;
+            }
+        }
+
+        internal static bool IsExtraGridRegisteredInUiFixes(string pocketsTemplateId)
+        {
+            if (string.IsNullOrEmpty(pocketsTemplateId)) return false;
+            EnsureUiFixesFields();
+            return _uiFixesGridOffsets != null &&
+                   _uiFixesGridOffsets.TryGetValue(pocketsTemplateId, out Dictionary<string, Vector2Int> offsets) &&
+                   offsets.ContainsKey(Plugin.ExtraPocketGridId);
+        }
+
+        internal static void RegisterExtraGridInUiFixes(string pocketsTemplateId, int width, int height)
+        {
+            if (string.IsNullOrEmpty(pocketsTemplateId)) return;
+            EnsureUiFixesFields();
+
+            if (_uiFixesGridOffsets == null || !_uiFixesGridOffsets.TryGetValue(pocketsTemplateId, out Dictionary<string, Vector2Int> offsets))
+                return;
+
+            if (offsets.ContainsKey(Plugin.ExtraPocketGridId))
+                return;
+
+            const int offsetX = 0;
+            const int offsetY = 10;
+            offsets[Plugin.ExtraPocketGridId] = new Vector2Int(offsetX, offsetY);
+
+            if (_uiFixesGridsByLocation != null)
+            {
+                if (!_uiFixesGridsByLocation.TryGetValue(pocketsTemplateId, out Dictionary<int, Dictionary<int, string>> byLoc))
+                {
+                    byLoc = new Dictionary<int, Dictionary<int, string>>();
+                    _uiFixesGridsByLocation[pocketsTemplateId] = byLoc;
+                }
+
+                for (int x = offsetX; x < offsetX + width; x++)
+                {
+                    if (!byLoc.TryGetValue(x, out Dictionary<int, string> col))
+                    {
+                        col = new Dictionary<int, string>();
+                        byLoc[x] = col;
+                    }
+                    for (int y = offsetY; y < offsetY + height; y++)
+                    {
+                        col[y] = Plugin.ExtraPocketGridId;
+                    }
+                }
+            }
+
+            Plugin.LogSource.LogDebug($"Registered '{Plugin.ExtraPocketGridId}' in UIFixes.MultiGrid for template '{pocketsTemplateId}'.");
+        }
     }
 
     internal class GunPocketClosePatch : ModulePatch
@@ -544,6 +612,54 @@ namespace Meowcat.GunPocket.Patches
                 __instance.ValidateMastering();
                 __instance.UpdateInfo();
             }
+        }
+    }
+
+    internal class UiFixesMultiGridCompatPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            Type multiGridType = AccessTools.TypeByName("UIFixes.MultiGrid");
+            return multiGridType != null
+                ? AccessTools.Method(multiGridType, "Cache", new[] { typeof(GridView) })
+                : null;
+        }
+
+        [PatchPrefix]
+        static void Prefix(ref GridView initialGridView)
+        {
+            if (initialGridView?.Grid?.ID != Plugin.ExtraPocketGridId ||
+                initialGridView.Grid.ParentItem is not CompoundItem parentItem)
+                return;
+
+            string templateId = parentItem.TemplateId;
+            if (GunPocketShowPatch.IsExtraGridRegisteredInUiFixes(templateId))
+                return;
+
+            Transform container = initialGridView.transform.parent?.parent;
+            Transform pocketsSlot = container != null ? container.Find("Pockets Slot") : null;
+            GridView basePocketGrid = pocketsSlot != null
+                ? pocketsSlot.GetComponentsInChildren<GridView>(true)
+                    .FirstOrDefault(v => v != null && v.Grid != null && v.Grid.ID != Plugin.ExtraPocketGridId)
+                : null;
+
+            if (basePocketGrid != null)
+            {
+                initialGridView = basePocketGrid;
+            }
+        }
+
+        [PatchPostfix]
+        static void Postfix(GridView initialGridView)
+        {
+            if (initialGridView?.Grid?.ParentItem is not CompoundItem parentItem) return;
+            string templateId = parentItem.TemplateId;
+            if (GunPocketShowPatch.IsExtraGridRegisteredInUiFixes(templateId)) return;
+
+            Grid extraGrid = parentItem.Grids?.FirstOrDefault(g => g != null && g.ID == Plugin.ExtraPocketGridId);
+            if (extraGrid == null) return;
+
+            GunPocketShowPatch.RegisterExtraGridInUiFixes(templateId, extraGrid.GridWidth, extraGrid.GridHeight);
         }
     }
 }

@@ -5,6 +5,7 @@ using EFT.InventoryLogic;
 using Meowcat.GunPocket.Components;
 using Meowcat.GunPocket.Patches;
 using UnityEngine;
+using HarmonyLib;
 
 namespace Meowcat.GunPocket
 {
@@ -32,6 +33,7 @@ namespace Meowcat.GunPocket
         private GunPocketFilterSpecialSlotsPatch _filterSpecialSlotsPatch;
         private GunPocketFilterExtraGridsPatch _filterExtraGridsPatch;
         private GunPocketWeaponDetailsPatch _weaponDetailsPatch;
+        private UiFixesMultiGridCompatPatch _uiFixesPatch;
         private GunPocketSwapper _swapper;
 
         private void Awake()
@@ -80,6 +82,12 @@ namespace Meowcat.GunPocket
             _filterSpecialSlotsPatch.Enable();
             _weaponDetailsPatch.Enable();
 
+            if (AccessTools.TypeByName("UIFixes.MultiGrid") != null)
+            {
+                _uiFixesPatch = new UiFixesMultiGridCompatPatch();
+                _uiFixesPatch.Enable();
+            }
+
             _swapper = gameObject.AddComponent<GunPocketSwapper>();
 
             ConfigSlotWidth.SettingChanged += OnWidthSettingChanged;
@@ -98,6 +106,7 @@ namespace Meowcat.GunPocket
             _closePatch?.Disable();
             _filterSpecialSlotsPatch?.Disable();
             _weaponDetailsPatch?.Disable();
+            _uiFixesPatch?.Disable();
 
             if (_swapper != null)
             {
