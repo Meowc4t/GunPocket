@@ -9,7 +9,7 @@ public sealed record ModMetadata : IModMetadata
     public string ModGuid { get; init; } = "com.meowcat.gunpocket";
     public string Name { get; init; } = "GunPocket";
     public string Author { get; init; } = "Meowcat";
-    public SemanticVersioning.Version Version { get; init; } = new("0.1.4");
+    public SemanticVersioning.Version Version { get; init; } = new("0.1.5");
     public SemanticVersioning.Range SptVersion { get; init; } = new(">=4.1.0 <4.2.0");
     public string License { get; init; } = "MIT";
     public string? Url { get; init; } = null;
