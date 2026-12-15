@@ -30,11 +30,13 @@ namespace Meowcat.GunPocket.Patches
         }
 
         private static readonly Dictionary<ContainersPanel, ActivePanelState> ActiveGunPocketViews = new();
-         private static bool _checkedUiFixesFields;
+        private static bool _checkedUiFixesFields;
         private static Dictionary<string, Dictionary<string, Vector2Int>> _uiFixesGridOffsets;
         private static Dictionary<string, Dictionary<int, Dictionary<int, string>>> _uiFixesGridsByLocation;
         private static Sprite _cachedWeaponSilhouette;
         private static Sprite _cachedHolsterSilhouette;
+        private static SlotView _cachedSecondaryTemplate;
+        private static GridView _cachedGridTemplate;
 
         protected override MethodBase GetTargetMethod()
         {
@@ -67,37 +69,76 @@ namespace Meowcat.GunPocket.Patches
             if (gunPocketSlot == null) return;
 
             Grid extraGrid = pocketsItem.Grids?.FirstOrDefault(g => g != null && g.ID == Plugin.ExtraPocketGridId);
+            bool wantExtraGrid = extraGrid != null;
+
+            if (ActiveGunPocketViews.TryGetValue(__instance, out ActivePanelState reused) &&
+                reused.View != null &&
+                (reused.ExtraGridView != null) == wantExtraGrid)
+            {
+                reused.GunPocketSlot = gunPocketSlot;
+                reused.ParentContext = parentContext;
+                reused.InventoryController = inventoryController;
+                reused.Skills = skills;
+                reused.Insurance = insurance;
+                ActiveGunPocketViews[__instance] = reused;
+
+                reused.View.Close();
+                if (reused.ExtraGridView != null)
+                {
+                    reused.ExtraGridView.Close();
+                    reused.ExtraGridView.Show(extraGrid, parentContext, inventoryController, ItemUiContext.Instance, null);
+                    RegisterPocketsInUiFixes(pocketsItem);
+                }
+
+                ApplySlotWidth(__instance, reused, reshowItem: false);
+                reused.View.Show(gunPocketSlot, parentContext, inventoryController, ItemUiContext.Instance, skills, insurance, false);
+
+                TMP_Text reusedHeader = reused.View.GetComponentInChildren<TMP_Text>(true);
+                if (reusedHeader != null)
+                    reusedHeader.text = FormatHeaderLabel(wantExtraGrid);
+
+                ApplySlotSilhouette(reused.View, wantExtraGrid);
+                return;
+            }
 
             CleanupExisting(__instance);
 
-            SlotView[] allSlotViews = Object.FindObjectsOfType<SlotView>(true);
-            SlotView secondarySlotView =
-                allSlotViews.FirstOrDefault(v => v != null && v.Slot != null &&
-                                                 v.Slot.ID == nameof(EquipmentSlot.SecondPrimaryWeapon)) ??
-                allSlotViews.FirstOrDefault(v => v != null &&
-                                                 string.Equals(v.GetComponentInChildren<TMP_Text>(true)?.text, "ON BACK", StringComparison.OrdinalIgnoreCase));
-
-            if (secondarySlotView != null && secondarySlotView.SlotBackImage != null && secondarySlotView.SlotBackImage.sprite != null)
+            if (_cachedSecondaryTemplate == null || _cachedWeaponSilhouette == null || _cachedHolsterSilhouette == null)
             {
-                _cachedWeaponSilhouette = secondarySlotView.SlotBackImage.sprite;
-            }
+                Transform uiRoot = __instance.transform.root;
+                SlotView[] scopedSlotViews = uiRoot != null
+                    ? uiRoot.GetComponentsInChildren<SlotView>(true)
+                    : Object.FindObjectsOfType<SlotView>(true);
 
-            SlotView holsterSlotView =
-                allSlotViews.FirstOrDefault(v => v != null && v.Slot != null &&
-                                                v.Slot.ID == nameof(EquipmentSlot.Holster)) ??
-                allSlotViews.FirstOrDefault(v => v != null &&
-                                                string.Equals(v.GetComponentInChildren<TMP_Text>(true)?.text, "HOLSTER", StringComparison.OrdinalIgnoreCase));
+                SlotView secondarySlotView =
+                    scopedSlotViews.FirstOrDefault(v => v != null && v.Slot != null &&
+                                                        v.Slot.ID == nameof(EquipmentSlot.SecondPrimaryWeapon)) ??
+                    scopedSlotViews.FirstOrDefault(v => v != null &&
+                                                        string.Equals(v.GetComponentInChildren<TMP_Text>(true)?.text, "ON BACK", StringComparison.OrdinalIgnoreCase));
 
-            if (holsterSlotView != null && holsterSlotView.SlotBackImage != null && holsterSlotView.SlotBackImage.sprite != null)
-            {
-                _cachedHolsterSilhouette = holsterSlotView.SlotBackImage.sprite;
+                if (secondarySlotView != null)
+                {
+                    _cachedSecondaryTemplate = secondarySlotView;
+                    if (secondarySlotView.SlotBackImage != null && secondarySlotView.SlotBackImage.sprite != null)
+                        _cachedWeaponSilhouette = secondarySlotView.SlotBackImage.sprite;
+                }
+
+                SlotView holsterSlotView =
+                    scopedSlotViews.FirstOrDefault(v => v != null && v.Slot != null &&
+                                                      v.Slot.ID == nameof(EquipmentSlot.Holster)) ??
+                    scopedSlotViews.FirstOrDefault(v => v != null &&
+                                                      string.Equals(v.GetComponentInChildren<TMP_Text>(true)?.text, "HOLSTER", StringComparison.OrdinalIgnoreCase));
+
+                if (holsterSlotView != null && holsterSlotView.SlotBackImage != null && holsterSlotView.SlotBackImage.sprite != null)
+                {
+                    _cachedHolsterSilhouette = holsterSlotView.SlotBackImage.sprite;
+                }
             }
 
             Transform pocketsTransform = __instance._slotViewsContainer.Find("Pockets Slot");
             Transform slotParent = __instance._slotViewsContainer;
 
-            // If EnableExtraPockets is active, create a horizontal row container right above Pockets Slot
-            if (extraGrid != null)
+            if (wantExtraGrid)
             {
                 GameObject rowObj = new GameObject("GunPocket Row", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
                 rowObj.transform.SetParent(__instance._slotViewsContainer, false);
@@ -122,9 +163,9 @@ namespace Meowcat.GunPocket.Patches
             }
 
             SlotView slotView;
-            if (secondarySlotView != null)
+            if (_cachedSecondaryTemplate != null)
             {
-                GameObject clone = Object.Instantiate(secondarySlotView.gameObject, slotParent, false);
+                GameObject clone = Object.Instantiate(_cachedSecondaryTemplate.gameObject, slotParent, false);
                 clone.SetActive(true);
                 slotView = clone.GetComponent<SlotView>();
                 foreach (ItemView childItemView in clone.GetComponentsInChildren<ItemView>(true))
@@ -153,7 +194,7 @@ namespace Meowcat.GunPocket.Patches
                 }
             }
 
-            if (extraGrid == null && pocketsTransform != null)
+            if (!wantExtraGrid && pocketsTransform != null)
             {
                 slotView.transform.SetSiblingIndex(pocketsTransform.GetSiblingIndex());
             }
@@ -183,15 +224,19 @@ namespace Meowcat.GunPocket.Patches
                 slotView.SlotBackImage.gameObject.SetActive(false);
             }
 
-            // Instantiate the 3x2 extra pocket GridView to the right of GunPocket Slot if enabled
             GridView extraGridView = null;
-            if (extraGrid != null)
+            if (wantExtraGrid)
             {
-                GridView gridTemplate = Object.FindObjectsOfType<GridView>(true)
-                    .FirstOrDefault(v => v != null && v.name != "GunPocket ExtraGrid");
-                if (gridTemplate != null)
+                if (_cachedGridTemplate == null)
                 {
-                    extraGridView = Object.Instantiate(gridTemplate, slotParent, false);
+                    _cachedGridTemplate = __instance.GetComponentsInChildren<GridView>(true)
+                        .FirstOrDefault(v => v != null && v.name != "GunPocket ExtraGrid")
+                        ?? Object.FindObjectsOfType<GridView>(true).FirstOrDefault(v => v != null && v.name != "GunPocket ExtraGrid");
+                }
+
+                if (_cachedGridTemplate != null)
+                {
+                    extraGridView = Object.Instantiate(_cachedGridTemplate, slotParent, false);
                     extraGridView.name = "GunPocket ExtraGrid";
                     extraGridView.gameObject.SetActive(true);
                     foreach (ItemView childItemView in extraGridView.GetComponentsInChildren<ItemView>(true))
@@ -454,19 +499,28 @@ namespace Meowcat.GunPocket.Patches
             }
         }
 
+        internal static Type FindUiFixesType(string fullName)
+        {
+            foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (string.Equals(asm.GetName().Name, "Tyfon.UIFixes", StringComparison.OrdinalIgnoreCase))
+                    return asm.GetType(fullName, throwOnError: false);
+            }
+            return null;
+        }
+
         private static void EnsureUiFixesFields()
         {
             if (_checkedUiFixesFields) return;
+            _checkedUiFixesFields = true;
 
-            Type multiGridType = AccessTools.TypeByName("UIFixes.MultiGrid");
-            if (multiGridType != null)
-            {
-                _checkedUiFixesFields = true;
-                _uiFixesGridOffsets = AccessTools.Field(multiGridType, "GridOffsets")
-                    ?.GetValue(null) as Dictionary<string, Dictionary<string, Vector2Int>>;
-                _uiFixesGridsByLocation = AccessTools.Field(multiGridType, "GridsByLocation")
-                    ?.GetValue(null) as Dictionary<string, Dictionary<int, Dictionary<int, string>>>;
-            }
+            Type multiGridType = FindUiFixesType("UIFixes.MultiGrid");
+            if (multiGridType == null) return;
+
+            _uiFixesGridOffsets = AccessTools.Field(multiGridType, "_gridOffsets")?.GetValue(null)
+                as Dictionary<string, Dictionary<string, Vector2Int>>;
+            _uiFixesGridsByLocation = AccessTools.Field(multiGridType, "_gridsByLocation")?.GetValue(null)
+                as Dictionary<string, Dictionary<int, Dictionary<int, string>>>;
         }
 
         internal static bool IsPocketsRegisteredInUiFixes(CompoundItem pocketsItem)
@@ -641,7 +695,7 @@ namespace Meowcat.GunPocket.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            Type multiGridType = AccessTools.TypeByName("UIFixes.MultiGrid");
+            Type multiGridType = GunPocketShowPatch.FindUiFixesType("UIFixes.MultiGrid");
             return multiGridType != null
                 ? AccessTools.Method(multiGridType, "Cache", new[] { typeof(GridView) })
                 : null;
