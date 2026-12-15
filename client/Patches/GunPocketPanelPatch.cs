@@ -517,9 +517,9 @@ namespace Meowcat.GunPocket.Patches
             Type multiGridType = FindUiFixesType("UIFixes.MultiGrid");
             if (multiGridType == null) return;
 
-            _uiFixesGridOffsets = AccessTools.Field(multiGridType, "_gridOffsets")?.GetValue(null)
+            _uiFixesGridOffsets = AccessTools.Field(multiGridType, "GridOffsets")?.GetValue(null)
                 as Dictionary<string, Dictionary<string, Vector2Int>>;
-            _uiFixesGridsByLocation = AccessTools.Field(multiGridType, "_gridsByLocation")?.GetValue(null)
+            _uiFixesGridsByLocation = AccessTools.Field(multiGridType, "GridsByLocation")?.GetValue(null)
                 as Dictionary<string, Dictionary<int, Dictionary<int, string>>>;
         }
 
